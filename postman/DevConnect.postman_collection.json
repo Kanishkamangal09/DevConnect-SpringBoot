@@ -1,0 +1,1233 @@
+{
+  "info": {
+    "name": "DevConnect API - Lab 01 (Group C)",
+    "description": "Request checklist for the DevConnect Developer and Project modules.\n\nRun the folders in order with the Postman Collection Runner: requests capture ids into collection variables, so later requests depend on earlier ones.\n\nSet `baseUrl` if the application is not on http://localhost:8080.\n\nEvery request carries tests asserting the expected status and the DTO contract, including the checks named in the lab brief: untouched fields survive a PATCH, searches handle matching and nonmatching input, unknown ids give 404, duplicates give 409, and no response contains a recursive entity graph.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080",
+      "type": "string"
+    },
+    {
+      "key": "developerId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "developerIdB",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "projectId",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "0. Health",
+      "description": "Quick confirmation that the application started before exercising the API.",
+      "item": [
+        {
+          "name": "Health check",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
+            },
+            "description": "Plain-text liveness response."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Service status",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "status"
+              ]
+            },
+            "description": "JSON status payload produced by Jackson from a Map."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "1. Developers",
+      "description": "Create, list, retrieve, full update, partial update and skill search for the Developer module.",
+      "item": [
+        {
+          "name": "Create developer A",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/developers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "developers"
+              ]
+            },
+            "description": "201 CREATED. The response is a DeveloperResponse; id and createdAt are set by the server and are not accepted from the request body.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Asha Rao\",\n  \"email\": \"asha.rao@example.com\",\n  \"phoneNumber\": \"+91-9000000001\",\n  \"bio\": \"Backend developer focused on Spring Boot.\",\n  \"city\": \"Mumbai\",\n  \"skills\": [\n    \"Java\",\n    \"Spring Boot\",\n    \"MySQL\"\n  ],\n  \"linkedInURL\": \"https://linkedin.com/in/asharao\",\n  \"githubURL\": \"https://github.com/asharao\",\n  \"yearsOfExperience\": 5.0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.collectionVariables.set(\"developerId\", body.id);",
+                  "pm.test(\"server assigned an id\", () => pm.expect(body.id).to.be.a(\"number\"));",
+                  "pm.test(\"createdAt is server-controlled\", () => pm.expect(body.createdAt).to.not.be.empty);",
+                  "pm.test(\"skills round-tripped\", () => pm.expect(body.skills).to.have.lengthOf(3));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create developer B",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/developers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "developers"
+              ]
+            },
+            "description": "A second profile, used later to move a project between developers.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Rahul Nair\",\n  \"email\": \"rahul.nair@example.com\",\n  \"phoneNumber\": \"+91-9000000002\",\n  \"bio\": \"Full-stack developer.\",\n  \"city\": \"Kochi\",\n  \"skills\": [\n    \"Java\",\n    \"React\"\n  ],\n  \"yearsOfExperience\": 3.0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.collectionVariables.set(\"developerIdB\", pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create developer - duplicate email (409)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/developers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "developers"
+              ]
+            },
+            "description": "Conflict case: the email already belongs to developer A.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Someone Else\",\n  \"email\": \"asha.rao@example.com\",\n  \"phoneNumber\": \"+91-9000000099\",\n  \"bio\": \"Backend developer focused on Spring Boot.\",\n  \"city\": \"Mumbai\",\n  \"skills\": [\n    \"Java\",\n    \"Spring Boot\",\n    \"MySQL\"\n  ],\n  \"linkedInURL\": \"https://linkedin.com/in/asharao\",\n  \"githubURL\": \"https://github.com/asharao\",\n  \"yearsOfExperience\": 5.0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 409\", function () {",
+                  "    pm.response.to.have.status(409);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create developer - duplicate phone (409)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/developers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "developers"
+              ]
+            },
+            "description": "Conflict case: the phone number already belongs to developer A.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Someone Else\",\n  \"email\": \"unused@example.com\",\n  \"phoneNumber\": \"+91-9000000001\",\n  \"bio\": \"Backend developer focused on Spring Boot.\",\n  \"city\": \"Mumbai\",\n  \"skills\": [\n    \"Java\",\n    \"Spring Boot\",\n    \"MySQL\"\n  ],\n  \"linkedInURL\": \"https://linkedin.com/in/asharao\",\n  \"githubURL\": \"https://github.com/asharao\",\n  \"yearsOfExperience\": 5.0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 409\", function () {",
+                  "    pm.response.to.have.status(409);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List all developers",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/developers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "developers"
+              ]
+            },
+            "description": "200 OK with one DeveloperSummaryResponse per developer. Summaries deliberately omit projects and phoneNumber."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test(\"is an array\", () => pm.expect(body).to.be.an(\"array\"));",
+                  "pm.test(\"summary contract: no nested projects\", () =>",
+                  "    body.forEach(d => pm.expect(d).to.not.have.property(\"projects\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get developer by id",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/developers/{{developerId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "developers",
+                "{{developerId}}"
+              ]
+            },
+            "description": "200 OK with the full DeveloperResponse, including projects as bounded summaries."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test(\"projects are summaries, not entities\", () =>",
+                  "    body.projects.forEach(p => pm.expect(p).to.not.have.property(\"developer\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get developer by unknown id (404)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/developers/999999",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "developers",
+                "999999"
+              ]
+            },
+            "description": "Missing-resource case."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 404\", function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Full update developer (PUT)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/developers/{{developerId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "developers",
+                "{{developerId}}"
+              ]
+            },
+            "description": "PUT replaces every client-settable field. Note that 'bio' is omitted here, so it is cleared \u2014 that is the defined full-update behaviour. id and createdAt survive.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Asha Rao\",\n  \"email\": \"asha.rao@example.com\",\n  \"phoneNumber\": \"+91-9000000001\",\n  \"city\": \"Pune\",\n  \"skills\": [\n    \"Java\",\n    \"Spring Boot\",\n    \"MySQL\",\n    \"Docker\"\n  ],\n  \"linkedInURL\": \"https://linkedin.com/in/asharao\",\n  \"githubURL\": \"https://github.com/asharao\",\n  \"yearsOfExperience\": 6.0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test(\"city replaced\", () => pm.expect(body.city).to.eql(\"Pune\"));",
+                  "pm.test(\"omitted bio is cleared by PUT\", () => pm.expect(body.bio).to.be.null);",
+                  "pm.test(\"id preserved\", () =>",
+                  "    pm.expect(body.id).to.eql(pm.collectionVariables.get(\"developerId\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Partial update developer (PATCH)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/developers/{{developerId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "developers",
+                "{{developerId}}"
+              ]
+            },
+            "description": "PATCH touches only the fields present. Everything else must come back unchanged \u2014 this is the untouched-fields check from the lab brief.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"bio\": \"Backend developer. Now also mentoring.\",\n  \"yearsOfExperience\": 6.5\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test(\"patched fields applied\", () => {",
+                  "    pm.expect(body.yearsOfExperience).to.eql(6.5);",
+                  "    pm.expect(body.bio).to.include(\"mentoring\");",
+                  "});",
+                  "pm.test(\"untouched fields unchanged\", () => {",
+                  "    pm.expect(body.name).to.eql(\"Asha Rao\");",
+                  "    pm.expect(body.city).to.eql(\"Pune\");",
+                  "    pm.expect(body.skills).to.have.lengthOf(4);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Search developers by skill - match",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/developers/search?skill=java",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "developers",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "skill",
+                  "value": "java"
+                }
+              ]
+            },
+            "description": "Skill search is case-insensitive and de-duplicated, so a developer appears once even though the query joins the skills collection."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test(\"at least one match\", () => pm.expect(body.length).to.be.above(0));",
+                  "pm.test(\"no duplicate ids\", () => {",
+                  "    const ids = body.map(d => d.id);",
+                  "    pm.expect(new Set(ids).size).to.eql(ids.length);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Search developers by skill - no match",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/developers/search?skill=COBOL",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "developers",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "skill",
+                  "value": "COBOL"
+                }
+              ]
+            },
+            "description": "A nonmatching skill returns 200 with an empty array, not 404."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"empty array\", () => pm.expect(pm.response.json()).to.be.an(\"array\").that.is.empty);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. Projects",
+      "description": "Create, list, retrieve, full update, partial update and tech-stack search for the Project module.",
+      "item": [
+        {
+          "name": "Create project",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/projects",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "projects"
+              ]
+            },
+            "description": "201 CREATED. The owning developer is named by id; the response carries that developer back as a bounded summary rather than a nested entity.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Payments API\",\n  \"description\": \"Card and UPI payment orchestration service.\",\n  \"techStack\": [\n    \"Java\",\n    \"Spring Boot\",\n    \"MySQL\"\n  ],\n  \"repositoryURL\": \"https://github.com/asharao/payments-api\",\n  \"status\": \"IN_PROGRESS\",\n  \"startDate\": \"2026-01-15\",\n  \"developerId\": {{developerId}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.collectionVariables.set(\"projectId\", body.id);",
+                  "pm.test(\"owner is a bounded summary\", () => {",
+                  "    pm.expect(body.developer.id).to.eql(pm.collectionVariables.get(\"developerId\"));",
+                  "    pm.expect(body.developer).to.not.have.property(\"projects\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create second project",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/projects",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "projects"
+              ]
+            },
+            "description": "A second project for the same developer, so the projects-by-developer lookup has more than one row to return.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Reporting Service\",\n  \"description\": \"Nightly reporting jobs.\",\n  \"techStack\": [\n    \"Java\",\n    \"MySQL\"\n  ],\n  \"status\": \"PLANNING\",\n  \"developerId\": {{developerId}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create project - unknown developer (404)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/projects",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "projects"
+              ]
+            },
+            "description": "The developer id is resolved through the repository before the relationship is assigned, so an unknown id is rejected rather than stored.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Orphan Project\",\n  \"developerId\": 999999\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 404\", function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create project - duplicate title (409)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/projects",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "projects"
+              ]
+            },
+            "description": "A title must be unique within one developer; the check ignores case.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"payments api\",\n  \"developerId\": {{developerId}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 409\", function () {",
+                  "    pm.response.to.have.status(409);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List all projects",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/projects",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "projects"
+              ]
+            },
+            "description": "200 OK with one ProjectSummaryResponse per project; the owner appears as an id only."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"is an array\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get project by id",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/projects/{{projectId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "projects",
+                "{{projectId}}"
+              ]
+            },
+            "description": "200 OK with the full ProjectResponse."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"no recursive graph\", () =>",
+                  "    pm.expect(pm.response.json().developer).to.not.have.property(\"projects\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get project by unknown id (404)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/projects/999999",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "projects",
+                "999999"
+              ]
+            },
+            "description": "Missing-resource case."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 404\", function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Full update project (PUT)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/projects/{{projectId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "projects",
+                "{{projectId}}"
+              ]
+            },
+            "description": "PUT replaces every client-settable field and keeps id and createdAt.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Payments API v2\",\n  \"description\": \"Card, UPI and wallet payment orchestration.\",\n  \"techStack\": [\n    \"Java\",\n    \"Spring Boot\",\n    \"MySQL\",\n    \"Redis\"\n  ],\n  \"repositoryURL\": \"https://github.com/asharao/payments-api\",\n  \"status\": \"IN_PROGRESS\",\n  \"startDate\": \"2026-01-15\",\n  \"endDate\": \"2026-06-30\",\n  \"developerId\": {{developerId}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test(\"title replaced\", () => pm.expect(body.title).to.eql(\"Payments API v2\"));",
+                  "pm.test(\"techStack replaced\", () => pm.expect(body.techStack).to.have.lengthOf(4));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Partial update project (PATCH)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/projects/{{projectId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "projects",
+                "{{projectId}}"
+              ]
+            },
+            "description": "Only status is sent, so every other field must come back unchanged.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"COMPLETED\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test(\"status patched\", () => pm.expect(body.status).to.eql(\"COMPLETED\"));",
+                  "pm.test(\"untouched fields unchanged\", () => {",
+                  "    pm.expect(body.title).to.eql(\"Payments API v2\");",
+                  "    pm.expect(body.techStack).to.have.lengthOf(4);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reassign project to another developer (PATCH)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/projects/{{projectId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "projects",
+                "{{projectId}}"
+              ]
+            },
+            "description": "Moving a project between developers updates both sides of the relationship. Run the next request to confirm it left developer A's list.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"developerId\": {{developerIdB}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"owner moved\", () =>",
+                  "    pm.expect(pm.response.json().developer.id).to.eql(pm.collectionVariables.get(\"developerIdB\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Search projects by tech - match",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/projects/search?skill=spring boot",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "projects",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "skill",
+                  "value": "spring boot"
+                }
+              ]
+            },
+            "description": "Tech-stack search, case-insensitive and de-duplicated."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"at least one match\", () => pm.expect(pm.response.json().length).to.be.above(0));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Search projects by tech - no match",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/projects/search?skill=Fortran",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "projects",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "skill",
+                  "value": "Fortran"
+                }
+              ]
+            },
+            "description": "A nonmatching technology returns 200 with an empty array."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"empty array\", () => pm.expect(pm.response.json()).to.be.an(\"array\").that.is.empty);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Relationship",
+      "description": "Projects reached through the developer relationship.",
+      "item": [
+        {
+          "name": "Projects by developer id",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/developers/{{developerId}}/projects",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "developers",
+                "{{developerId}}",
+                "projects"
+              ]
+            },
+            "description": "200 OK with the projects owned by this developer. After the reassign request above, 'Payments API v2' should no longer be here."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test(\"is an array\", () => pm.expect(body).to.be.an(\"array\"));",
+                  "pm.test(\"no duplicate ids\", () => {",
+                  "    const ids = body.map(p => p.id);",
+                  "    pm.expect(new Set(ids).size).to.eql(ids.length);",
+                  "});",
+                  "pm.test(\"every project belongs to this developer\", () =>",
+                  "    body.forEach(p => pm.expect(p.developerId)",
+                  "        .to.eql(pm.collectionVariables.get(\"developerId\"))));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Projects by unknown developer id (404)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/developers/999999/projects",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "developers",
+                "999999",
+                "projects"
+              ]
+            },
+            "description": "An unknown developer is a 404, which keeps it distinguishable from a known developer who simply has no projects (200 with an empty array)."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 404\", function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
