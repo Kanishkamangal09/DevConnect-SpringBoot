@@ -35,23 +35,33 @@ public class SkillController {
 
     /**
      * POST /api/v1/skills
-     * Request body: {"name": "Kubernetes"}
-     * Response: 201 Created + the new skill with its ID
+     * Request body: {"name": "Kubernetes", "category": "DevOps"}   (category is optional)
+     * Response: 201 Created + the new skill with its ID,
+     *           or 409 Conflict if a skill with that name already exists
      */
     @PostMapping
     public ResponseEntity<Skill> addSkill(@RequestBody Map<String, String> body) {
-        // Note: RuntimeException from service becomes 500. We fix this in Lecture 7.
-        Skill created = skillService.addSkill(body.get("name"));
-        return ResponseEntity.status(HttpStatus.CREATED).body(created);
+        try {
+            // Note: other RuntimeExceptions from the service become 500. We fix this in Lecture 7.
+            Skill created = skillService.addSkill(body.get("name"), body.get("category"));
+            return ResponseEntity.status(HttpStatus.CREATED).body(created);
+        } catch (IllegalStateException e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).build();
+        }
     }
 
     /**
      * DELETE /api/v1/skills/{id}
-     * Response: 204 No Content
+     * Response: 204 No Content,
+     *           or 409 Conflict if a developer or project still uses the skill
      */
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteSkill(@PathVariable Long id) {
-        skillService.deleteSkill(id);
-        return ResponseEntity.noContent().build();
+        try {
+            skillService.deleteSkill(id);
+            return ResponseEntity.noContent().build();
+        } catch (IllegalStateException e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).build();
+        }
     }
 }

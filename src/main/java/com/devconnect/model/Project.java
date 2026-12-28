@@ -1,47 +1,59 @@
 package com.devconnect.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.*;
-import org.hibernate.annotations.ColumnDefault;
-
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * Project is a JPA entity mapped to the "projects" table (TICKET-010).
- */
 @Entity
 @Table(name = "projects")
 public class Project {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)  // DB auto-increments the ID
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "title", nullable = false, length = 200)     // VARCHAR(200) NOT NULL
+    @Column(nullable = false, length = 200)
     private String title;
 
-    @Column(name = "description", length = 2000)                // VARCHAR(2000), nullable
+    @Column(length = 2000)
     private String description;
 
-    @Column(name = "status", nullable = false, length = 20)     // VARCHAR(20) NOT NULL
-    @ColumnDefault("'OPEN'")                                     // DB-level DEFAULT 'OPEN'
-    private String status;                                       // "OPEN", "IN_PROGRESS", "COMPLETED"
+    @Enumerated(EnumType.STRING)    // store as "OPEN" not 0
+    @Column(nullable = false, length = 20)
+    private ProjectStatus status = ProjectStatus.OPEN;
 
-    @Column(name = "owner_id")
-    private Long ownerId;                                        // references a Developer by ID
+    // ─── Many-to-One with Developer (owner) ──────────────────────
+    // @JsonIgnore: with LAZY loading, "owner" is a Hibernate placeholder (proxy)
+    // that Jackson cannot turn into JSON. We expose just the owner's ID instead.
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "owner_id", nullable = false)
+    @JsonIgnore
+    private Developer owner;
 
-    // Same approach as Developer.skills: stored in a separate table
-    // project_tech_stack (project_id, tech)
-    @ElementCollection(fetch = FetchType.LAZY)
-    @CollectionTable(
+    // Not a database column (@Transient). Used only for JSON:
+    //   request:  {"ownerId": 1}  → the service looks up Developer 1 and sets "owner"
+    //   response: "ownerId": 1    → read from the owner relationship
+    @Transient
+    private Long requestedOwnerId;
+
+    // ─── Many-to-Many with Skill (tech stack) ────────────────────
+    @ManyToMany(fetch = FetchType.LAZY)
+    @JoinTable(
         name = "project_tech_stack",
-        joinColumns = @JoinColumn(name = "project_id")
+        joinColumns = @JoinColumn(name = "project_id"),
+        inverseJoinColumns = @JoinColumn(name = "skill_id")
     )
-    @Column(name = "tech")
-    private List<String> techStack = new ArrayList<>();
+    private List<Skill> techStack = new ArrayList<>();
 
-    @Column(name = "created_at", updatable = false)              // never changes after INSERT
+    // ─── One-to-Many with ProjectMember ───────────────────────────
+    @OneToMany(mappedBy = "project", cascade = CascadeType.ALL)
+    @JsonIgnore
+    private List<ProjectMember> members = new ArrayList<>();
+
+    @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
 
     @Column(name = "updated_at")
@@ -53,8 +65,8 @@ public class Project {
     protected void onCreate() {
         createdAt = LocalDateTime.now();
         updatedAt = LocalDateTime.now();
-        if (status == null || status.isBlank()) {
-            status = "OPEN";     // default when the request doesn't send a status
+        if (status == null) {
+            status = ProjectStatus.OPEN;    // default when the request sends "status": null
         }
     }
 
@@ -63,25 +75,29 @@ public class Project {
         updatedAt = LocalDateTime.now();
     }
 
-    // ─── Constructors ────────────────────────────────────────────
+    public Project() {}
 
-    public Project() {}    // Required by JPA — must have no-arg constructor
-
-    // ─── Getters and Setters ─────────────────────────────────────
-
+    // Getters and setters...
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
     public String getTitle() { return title; }
     public void setTitle(String title) { this.title = title; }
     public String getDescription() { return description; }
     public void setDescription(String description) { this.description = description; }
-    public String getStatus() { return status; }
-    public void setStatus(String status) { this.status = status; }
-    public Long getOwnerId() { return ownerId; }
-    public void setOwnerId(Long ownerId) { this.ownerId = ownerId; }
-    public List<String> getTechStack() { return techStack; }
-    public void setTechStack(List<String> techStack) { this.techStack = techStack; }
+    public ProjectStatus getStatus() { return status; }
+    public void setStatus(ProjectStatus status) { this.status = status; }
+    public Developer getOwner() { return owner; }
+    public void setOwner(Developer owner) { this.owner = owner; }
+
+    // JSON "ownerId" — see requestedOwnerId above
+    @JsonProperty("ownerId")
+    public Long getOwnerId() { return owner != null ? owner.getId() : requestedOwnerId; }
+    @JsonProperty("ownerId")
+    public void setOwnerId(Long ownerId) { this.requestedOwnerId = ownerId; }
+
+    public List<Skill> getTechStack() { return techStack; }
+    public void setTechStack(List<Skill> techStack) { this.techStack = techStack; }
+    public List<ProjectMember> getMembers() { return members; }
     public LocalDateTime getCreatedAt() { return createdAt; }
-    public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
     public LocalDateTime getUpdatedAt() { return updatedAt; }
 }

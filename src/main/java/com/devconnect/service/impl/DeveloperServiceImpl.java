@@ -2,8 +2,10 @@ package com.devconnect.service.impl;
 
 import com.devconnect.metrics.DevConnectMetrics;
 import com.devconnect.model.Developer;
+import com.devconnect.model.Skill;
 import com.devconnect.repository.DeveloperRepository;
 import com.devconnect.service.DeveloperService;
+import com.devconnect.service.SkillService;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -13,8 +15,11 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * DeveloperServiceImpl now uses DeveloperRepository for all data operations.
- * No more in-memory HashMap — data is persisted to PostgreSQL.
+ * DeveloperServiceImpl uses DeveloperRepository for all data operations (PostgreSQL).
+ *
+ * Skills are now real Skill rows (Many-to-Many), not plain text.
+ * Requests still send skill NAMES; this class turns each name into the matching
+ * Skill row (creating it if needed) via SkillService.findOrCreateSkill().
  *
  * This class:
  * - Enforces business rules (unique email, max 10 skills, no duplicate skills)
@@ -27,12 +32,15 @@ public class DeveloperServiceImpl implements DeveloperService {
     private static final int MAX_SKILLS = 10;
 
     private final DeveloperRepository developerRepository;
+    private final SkillService skillService;
     private final DevConnectMetrics metrics;
 
-    // Constructor injection — Spring provides both beans
+    // Constructor injection — Spring provides all three beans
     public DeveloperServiceImpl(DeveloperRepository developerRepository,
+                                SkillService skillService,
                                 DevConnectMetrics metrics) {
         this.developerRepository = developerRepository;
+        this.skillService = skillService;
         this.metrics = metrics;
     }
 
@@ -70,12 +78,15 @@ public class DeveloperServiceImpl implements DeveloperService {
             throw new RuntimeException("Cannot have more than 10 skills");
         }
 
+        // Swap the skill names from the request for real Skill rows
+        developer.setSkills(resolveSkills(developer.getSkills()));
+
         // Ignore any "id" sent in the request — the database assigns it.
         // (If an id were kept, save() would try to UPDATE instead of INSERT.)
         developer.setId(null);
 
-        // save() generates INSERT INTO developers (...) VALUES (...)
-        // Hibernate also calls the @PrePersist method to set createdAt
+        // save() generates INSERT INTO developers (...) and one
+        // INSERT INTO developer_skills (developer_id, skill_id) per skill
         return developerRepository.save(developer);
     }
 
@@ -97,7 +108,7 @@ public class DeveloperServiceImpl implements DeveloperService {
 
         existing.getSkills().clear();
         if (updatedDeveloper.getSkills() != null) {
-            existing.getSkills().addAll(updatedDeveloper.getSkills());
+            existing.getSkills().addAll(resolveSkills(updatedDeveloper.getSkills()));
         }
 
         // save() on an existing entity generates: UPDATE developers SET ... WHERE id = ?
@@ -113,7 +124,9 @@ public class DeveloperServiceImpl implements DeveloperService {
             throw new RuntimeException("Developer not found: " + id);
         }
         developerRepository.deleteById(id);
-        // Hibernate generates: DELETE FROM developer_skills ... then DELETE FROM developers WHERE id = ?
+        // Hibernate removes the developer's rows in developer_skills, deletes their
+        // owned projects (cascade = ALL on ownedProjects), then the developer row.
+        // The Skill rows themselves stay in the catalog.
     }
 
     @Override
@@ -162,11 +175,11 @@ public class DeveloperServiceImpl implements DeveloperService {
 
         Developer developer = found.get();
         developer.getSkills().clear();
-        developer.getSkills().addAll(skills);
+        developer.getSkills().addAll(resolveSkillNames(skills));
 
-        // Hibernate deletes the old rows in developer_skills and inserts the new ones
+        // Hibernate deletes the old links in developer_skills and inserts the new ones
         developerRepository.save(developer);
-        return Optional.of(new ArrayList<>(developer.getSkills()));
+        return Optional.of(skillNames(developer));
     }
 
     @Override
@@ -183,16 +196,59 @@ public class DeveloperServiceImpl implements DeveloperService {
         String trimmedSkill = skill.trim();
 
         boolean exists = developer.getSkills().stream()
-            .anyMatch(s -> s.equalsIgnoreCase(trimmedSkill));
+            .anyMatch(s -> s.getName().equalsIgnoreCase(trimmedSkill));
 
         if (exists) {
             throw new IllegalStateException("Skill already exists: " + trimmedSkill);
         }
 
-        developer.getSkills().add(trimmedSkill);
+        developer.getSkills().add(skillService.findOrCreateSkill(trimmedSkill));
 
-        // Hibernate inserts one new row into developer_skills
+        // Hibernate inserts one new row into developer_skills (developer_id, skill_id)
         developerRepository.save(developer);
-        return Optional.of(new ArrayList<>(developer.getSkills()));
+        return Optional.of(skillNames(developer));
+    }
+
+    // ─── Helpers ──────────────────────────────────────────────────
+
+    /**
+     * Turns the skills from a JSON request (which only carry a name)
+     * into real Skill rows from the database.
+     */
+    private List<Skill> resolveSkills(List<Skill> requested) {
+        List<String> names = new ArrayList<>();
+        for (Skill s : requested) {
+            if (s == null || s.getName() == null || s.getName().isBlank()) {
+                throw new RuntimeException("Every skill needs a name");
+            }
+            names.add(s.getName());
+        }
+        return resolveSkillNames(names);
+    }
+
+    /**
+     * Finds (or creates) a Skill row for each name.
+     * Duplicates like "Java" and "java" are kept only once.
+     */
+    private List<Skill> resolveSkillNames(List<String> names) {
+        List<Skill> result = new ArrayList<>();
+        for (String name : names) {
+            if (name == null || name.isBlank()) {
+                continue;
+            }
+            boolean alreadyAdded = result.stream()
+                .anyMatch(s -> s.getName().equalsIgnoreCase(name.trim()));
+            if (!alreadyAdded) {
+                result.add(skillService.findOrCreateSkill(name));
+            }
+        }
+        return result;
+    }
+
+    /** Just the skill names, e.g. ["Java", "Python"]. */
+    private List<String> skillNames(Developer developer) {
+        return developer.getSkills().stream()
+            .map(Skill::getName)
+            .toList();
     }
 }

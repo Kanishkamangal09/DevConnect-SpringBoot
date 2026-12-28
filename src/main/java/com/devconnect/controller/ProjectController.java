@@ -1,6 +1,7 @@
 package com.devconnect.controller;
 
 import com.devconnect.model.Project;
+import com.devconnect.model.ProjectStatus;
 import com.devconnect.service.ProjectService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -22,13 +23,16 @@ public class ProjectController {
      * GET /api/v1/projects                 → all projects
      * GET /api/v1/projects?status=OPEN     → uses findByStatus
      * GET /api/v1/projects?ownerId=1       → uses findByOwnerId
+     *
+     * Spring converts "OPEN" to ProjectStatus.OPEN automatically.
+     * An unknown value like ?status=DONE returns 400 Bad Request.
      */
     @GetMapping
     public ResponseEntity<List<Project>> getAllProjects(
-            @RequestParam(required = false) String status,
+            @RequestParam(required = false) ProjectStatus status,
             @RequestParam(required = false) Long ownerId) {
 
-        if (status != null && !status.isBlank()) {
+        if (status != null) {
             return ResponseEntity.ok(projectService.getProjectsByStatus(status));
         }
         if (ownerId != null) {

@@ -1,6 +1,7 @@
 package com.devconnect.controller;
 
 import com.devconnect.model.Developer;
+import com.devconnect.model.Skill;
 import com.devconnect.service.DeveloperService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -123,12 +124,12 @@ public class DeveloperController {
 
     /**
      * GET /api/v1/developers/{id}/skills
-     * Response: 200 OK + skills list, or 404 Not Found
+     * Response: 200 OK + list of skill names, or 404 Not Found
      */
     @GetMapping("/{id}/skills")
     public ResponseEntity<List<String>> getDeveloperSkills(@PathVariable Long id) {
         return developerService.getDeveloperById(id)
-            .map(d -> d.getSkills() != null ? d.getSkills() : List.<String>of())
+            .map(d -> d.getSkills().stream().map(Skill::getName).toList())  // Skill → "Java"
             .map(ResponseEntity::ok)
             .orElse(ResponseEntity.notFound().build());
     }
