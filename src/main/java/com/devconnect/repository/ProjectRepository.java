@@ -1,5 +1,6 @@
 package com.devconnect.repository;
 
+import com.devconnect.model.Developer;
 import com.devconnect.model.Project;
 import com.devconnect.model.ProjectStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -18,24 +19,41 @@ import java.util.List;
 public interface ProjectRepository extends JpaRepository<Project, Long> {
 
     /**
-     * Derived query: SELECT * FROM projects WHERE status = ?
-     * The parameter is the enum, because Project.status is now a ProjectStatus.
+     * Derived query: SELECT * FROM projects WHERE owner_id = ?
+     * Takes the Developer entity; Spring compares by its id.
      */
-    List<Project> findByStatus(ProjectStatus status);
+    List<Project> findByOwner(Developer owner);
 
     /**
-     * SELECT * FROM projects WHERE owner_id = ?
+     * SELECT * FROM projects WHERE owner_id = ?   (TICKET-011, used by ?ownerId=)
      *
-     * Written as an explicit JPQL query because Project has a JSON-only "ownerId"
-     * getter; without @Query, Spring would try to query that (non-database) property
-     * instead of following the "owner" relationship to its id.
+     * Same result as findByOwner, but takes just the ID — no need to load the Developer first.
+     * Written as explicit JPQL because Project has a JSON-only "ownerId" getter; without
+     * @Query, Spring would try to query that (non-database) property.
      */
     @Query("SELECT p FROM Project p WHERE p.owner.id = :ownerId")
     List<Project> findByOwnerId(@Param("ownerId") Long ownerId);
 
     /**
+     * Derived query: SELECT * FROM projects WHERE status = ?
+     */
+    List<Project> findByStatus(ProjectStatus status);
+
+    /**
+     * Derived query: SELECT COUNT(*) FROM projects WHERE status = ?
+     */
+    long countByStatus(ProjectStatus status);
+
+    /**
+     * Same as findByStatus, but loads each project's tech stack in the SAME query
+     * (LEFT JOIN FETCH) — avoids N+1. Used by GET /api/v1/projects?status=
+     */
+    @Query("SELECT p FROM Project p LEFT JOIN FETCH p.techStack WHERE p.status = :status")
+    List<Project> findByStatusWithTechStack(@Param("status") ProjectStatus status);
+
+    /**
      * Derived query: is any project using this skill in its tech stack?
-     * Spring parses: TechStack → the techStack collection, _Id → each Skill's id
+     * Used to block deleting a skill that a project still needs.
      */
     boolean existsByTechStack_Id(Long skillId);
 }

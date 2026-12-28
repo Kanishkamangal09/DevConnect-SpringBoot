@@ -28,6 +28,11 @@ public interface SkillService {
     List<Skill> getAllSkills();
 
     /**
+     * Retrieves skills in one category, e.g. "Backend".
+     */
+    List<Skill> getSkillsByCategory(String category);
+
+    /**
      * Removes a skill from the catalog.
      * @throws RuntimeException if no skill has this ID
      * @throws IllegalStateException if a developer or project still uses the skill

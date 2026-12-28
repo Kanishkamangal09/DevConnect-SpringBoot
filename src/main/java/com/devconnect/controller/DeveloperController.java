@@ -75,11 +75,24 @@ public class DeveloperController {
 
     // ─── POST Create ──────────────────────────────────────────────
 
+    /**
+     * POST /api/v1/developers
+     * Skills can be given by name, by catalog ID, or both (TICKET-015):
+     *   {"name": "Riya", "email": "riya@x.com", "skills": ["Java"], "skillIds": [3, 4]}
+     *
+     * Response: 201 Created + the developer with all linked skills,
+     *           400 Bad Request if a skill ID isn't in the catalog
+     */
     @PostMapping
     public ResponseEntity<Developer> createDeveloper(@RequestBody Developer developer) {
-        // Note: RuntimeException from service becomes 500. We fix this in Lecture 7.
-        Developer created = developerService.createDeveloper(developer);
-        return ResponseEntity.status(HttpStatus.CREATED).body(created);
+        try {
+            // Note: other RuntimeExceptions from the service become 500. We fix this in Lecture 7.
+            Developer created = developerService.createDeveloper(developer);
+            return ResponseEntity.status(HttpStatus.CREATED).body(created);
+        } catch (IllegalArgumentException e) {
+            // Unknown skill IDs → 400 Bad Request
+            return ResponseEntity.badRequest().build();
+        }
     }
 
     // ─── PUT Update ───────────────────────────────────────────────
@@ -185,6 +198,36 @@ public class DeveloperController {
         } catch (IllegalStateException e) {
             // Service reports a duplicate skill → 409 Conflict
             return ResponseEntity.status(HttpStatus.CONFLICT).build();
+        }
+    }
+
+    // ─── POST Add Existing Skills by ID ───────────────────────────
+
+    /**
+     * POST /api/v1/developers/{id}/skills/by-ids
+     * Request body: {"skillIds": [1, 3]}   (IDs from GET /api/v1/skills)
+     *
+     * Response: 200 OK + updated developer (skills already on the profile are skipped),
+     *           400 Bad Request if "skillIds" is missing/empty or an ID isn't in the catalog,
+     *           or 404 Not Found if the developer doesn't exist
+     */
+    @PostMapping("/{id}/skills/by-ids")
+    public ResponseEntity<Developer> addSkillsByIds(
+            @PathVariable Long id,
+            @RequestBody Map<String, List<Long>> body) {
+
+        List<Long> skillIds = body.get("skillIds");
+        if (skillIds == null || skillIds.isEmpty()) {
+            return ResponseEntity.badRequest().build();
+        }
+
+        try {
+            return developerService.addSkillsToDeveloper(id, skillIds)
+                .map(ResponseEntity::ok)
+                .orElse(ResponseEntity.notFound().build());
+        } catch (IllegalArgumentException e) {
+            // Service reports unknown skill IDs → 400 Bad Request
+            return ResponseEntity.badRequest().build();
         }
     }
 }

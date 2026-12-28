@@ -1,5 +1,6 @@
 package com.devconnect.controller;
 
+import com.devconnect.dto.ProjectMemberResponse;
 import com.devconnect.model.Project;
 import com.devconnect.model.ProjectStatus;
 import com.devconnect.service.ProjectService;
@@ -44,6 +45,18 @@ public class ProjectController {
     @GetMapping("/{id}")
     public ResponseEntity<Project> getProjectById(@PathVariable Long id) {
         return projectService.getProjectById(id)
+            .map(ResponseEntity::ok)
+            .orElse(ResponseEntity.notFound().build());
+    }
+
+    /**
+     * GET /api/v1/projects/{id}/members   (TICKET-016)
+     * Response: 200 OK + list of members (id, developerId, developerName, role, joinedAt),
+     *           or 404 Not Found if the project doesn't exist
+     */
+    @GetMapping("/{id}/members")
+    public ResponseEntity<List<ProjectMemberResponse>> getProjectMembers(@PathVariable Long id) {
+        return projectService.getProjectMembers(id)
             .map(ResponseEntity::ok)
             .orElse(ResponseEntity.notFound().build());
     }

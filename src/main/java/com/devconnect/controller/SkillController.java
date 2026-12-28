@@ -25,11 +25,17 @@ public class SkillController {
     }
 
     /**
-     * GET /api/v1/skills
+     * GET /api/v1/skills                    → all skills
+     * GET /api/v1/skills?category=Backend   → only skills in that category
      * Response: 200 OK + list of skills
      */
     @GetMapping
-    public ResponseEntity<List<Skill>> getAllSkills() {
+    public ResponseEntity<List<Skill>> getAllSkills(
+            @RequestParam(required = false) String category) {
+
+        if (category != null && !category.isBlank()) {
+            return ResponseEntity.ok(skillService.getSkillsByCategory(category));
+        }
         return ResponseEntity.ok(skillService.getAllSkills());
     }
 

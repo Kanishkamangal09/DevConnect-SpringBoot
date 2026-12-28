@@ -1,5 +1,6 @@
 package com.devconnect.service;
 
+import com.devconnect.dto.ProjectMemberResponse;
 import com.devconnect.model.Project;
 import com.devconnect.model.ProjectStatus;
 
@@ -23,4 +24,10 @@ public interface ProjectService {
 
     /** Projects owned by the given developer ID. */
     List<Project> getProjectsByOwner(Long ownerId);
+
+    /**
+     * All members of a project (TICKET-016).
+     * Returns Optional.empty() if the project does not exist.
+     */
+    Optional<List<ProjectMemberResponse>> getProjectMembers(Long projectId);
 }

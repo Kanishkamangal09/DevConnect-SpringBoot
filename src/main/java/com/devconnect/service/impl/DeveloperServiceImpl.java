@@ -4,6 +4,7 @@ import com.devconnect.metrics.DevConnectMetrics;
 import com.devconnect.model.Developer;
 import com.devconnect.model.Skill;
 import com.devconnect.repository.DeveloperRepository;
+import com.devconnect.repository.SkillRepository;
 import com.devconnect.service.DeveloperService;
 import com.devconnect.service.SkillService;
 import org.springframework.data.domain.Sort;
@@ -32,14 +33,17 @@ public class DeveloperServiceImpl implements DeveloperService {
     private static final int MAX_SKILLS = 10;
 
     private final DeveloperRepository developerRepository;
+    private final SkillRepository skillRepository;
     private final SkillService skillService;
     private final DevConnectMetrics metrics;
 
-    // Constructor injection — Spring provides all three beans
+    // Constructor injection — Spring provides all four beans
     public DeveloperServiceImpl(DeveloperRepository developerRepository,
+                                SkillRepository skillRepository,
                                 SkillService skillService,
                                 DevConnectMetrics metrics) {
         this.developerRepository = developerRepository;
+        this.skillRepository = skillRepository;
         this.skillService = skillService;
         this.metrics = metrics;
     }
@@ -47,15 +51,17 @@ public class DeveloperServiceImpl implements DeveloperService {
     @Override
     public List<Developer> getAllDevelopers() {
         metrics.increment();
-        return developerRepository.findAll();
-        // Hibernate generates: SELECT * FROM developers
+        return developerRepository.findAllWithSkills();
+        // ONE query: SELECT DISTINCT d.*, s.* FROM developers d
+        //            LEFT JOIN developer_skills ... LEFT JOIN skills s ...
+        // (findAll() would run 1 query + 1 more per developer for skills — the N+1 problem)
     }
 
     @Override
     public Optional<Developer> getDeveloperById(Long id) {
         metrics.increment();
-        return developerRepository.findById(id);
-        // Hibernate generates: SELECT * FROM developers WHERE id = ?
+        return developerRepository.findWithSkillsById(id);
+        // ONE query thanks to @EntityGraph: developer + skills joined together
     }
 
     @Override
@@ -73,13 +79,28 @@ public class DeveloperServiceImpl implements DeveloperService {
             developer.setSkills(new ArrayList<>());
         }
 
+        // The request can give skills two ways — both end up as real Skill rows:
+        //   "skills":   ["Java", "Go"]  → names, found or created in the catalog
+        //   "skillIds": [1, 3]          → IDs of EXISTING catalog skills (TICKET-015)
+        List<Skill> linkedSkills = new ArrayList<>(resolveSkills(developer.getSkills()));
+
+        List<Long> skillIds = developer.getSkillIds() != null ? developer.getSkillIds() : List.of();
+        for (Skill skill : findExistingSkills(skillIds)) {
+            boolean alreadyLinked = linkedSkills.stream()
+                .anyMatch(s -> s.getId().equals(skill.getId()));
+            if (!alreadyLinked) {
+                linkedSkills.add(skill);
+            }
+        }
+
         // Business Rule 3 (TICKET-008): a developer can have at most 10 skills
-        if (developer.getSkills().size() > MAX_SKILLS) {
+        // (checked on the final list, so names + IDs are counted together)
+        if (linkedSkills.size() > MAX_SKILLS) {
+            // @Transactional rolls back any skills created above
             throw new RuntimeException("Cannot have more than 10 skills");
         }
 
-        // Swap the skill names from the request for real Skill rows
-        developer.setSkills(resolveSkills(developer.getSkills()));
+        developer.setSkills(linkedSkills);
 
         // Ignore any "id" sent in the request — the database assigns it.
         // (If an id were kept, save() would try to UPDATE instead of INSERT.)
@@ -155,12 +176,13 @@ public class DeveloperServiceImpl implements DeveloperService {
     public List<Developer> getAllDevelopersSortedByName(boolean ascending) {
         metrics.increment();
 
-        // The database does the sorting: SELECT ... ORDER BY UPPER(name) ASC|DESC
+        // The database does the sorting: SELECT ... ORDER BY LOWER(name) ASC|DESC
         // ignoreCase() makes "alice" and "Alice" sort together
         Sort.Direction direction = ascending ? Sort.Direction.ASC : Sort.Direction.DESC;
         Sort byName = Sort.by(new Sort.Order(direction, "name").ignoreCase());
 
-        return developerRepository.findAll(byName);
+        // JOIN FETCH version: developers + skills in ONE query (findAll(Sort) ran 1 + N)
+        return developerRepository.findAllWithSkills(byName);
     }
 
     @Override
@@ -209,7 +231,55 @@ public class DeveloperServiceImpl implements DeveloperService {
         return Optional.of(skillNames(developer));
     }
 
+    @Override
+    @Transactional
+    public Optional<Developer> addSkillsToDeveloper(Long developerId, List<Long> skillIds) {
+        metrics.increment();
+
+        Optional<Developer> found = developerRepository.findById(developerId);
+        if (found.isEmpty()) {
+            return Optional.empty();
+        }
+        Developer developer = found.get();
+        List<Skill> skills = findExistingSkills(skillIds);
+
+        // Add only skills the developer doesn't already have (no duplicate links)
+        for (Skill skill : skills) {
+            boolean alreadyHas = developer.getSkills().stream()
+                .anyMatch(s -> s.getId().equals(skill.getId()));
+            if (!alreadyHas) {
+                developer.getSkills().add(skill);
+            }
+        }
+
+        // Hibernate inserts one row into developer_skills per newly added skill
+        return Optional.of(developerRepository.save(developer));
+    }
+
     // ─── Helpers ──────────────────────────────────────────────────
+
+    /**
+     * Loads existing catalog skills by ID.
+     * findAllById generates: SELECT * FROM skills WHERE id IN (?, ?, ...)
+     * @throws IllegalArgumentException if any ID is not in the catalog
+     */
+    private List<Skill> findExistingSkills(List<Long> skillIds) {
+        if (skillIds.isEmpty()) {
+            return List.of();
+        }
+
+        List<Skill> skills = skillRepository.findAllById(skillIds);
+
+        // findAllById silently skips IDs that don't exist — report them instead
+        List<Long> missingIds = skillIds.stream()
+            .filter(id -> skills.stream().noneMatch(s -> s.getId().equals(id)))
+            .distinct()
+            .toList();
+        if (!missingIds.isEmpty()) {
+            throw new IllegalArgumentException("Skill IDs not found: " + missingIds);
+        }
+        return skills;
+    }
 
     /**
      * Turns the skills from a JSON request (which only carry a name)

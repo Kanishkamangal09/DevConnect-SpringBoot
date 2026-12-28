@@ -1,6 +1,7 @@
 package com.devconnect.model;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -38,6 +39,14 @@ public class Developer {
         inverseJoinColumns = @JoinColumn(name = "skill_id")
     )
     private List<Skill> skills = new ArrayList<>();
+
+    // ─── Request-only: link existing skills by ID (TICKET-015) ────
+    // POST /developers can send {"skillIds": [1, 3]} to link catalog skills.
+    // @Transient  → not a database column
+    // WRITE_ONLY  → read from requests, never shown in responses (they show "skills")
+    @Transient
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
+    private List<Long> skillIds = new ArrayList<>();
 
     // ─── One-to-Many with Project (owned projects) ────────────────
     @OneToMany(mappedBy = "owner", cascade = CascadeType.ALL)
@@ -78,6 +87,8 @@ public class Developer {
     public void setLinkedinUrl(String linkedinUrl) { this.linkedinUrl = linkedinUrl; }
     public List<Skill> getSkills() { return skills; }
     public void setSkills(List<Skill> skills) { this.skills = skills; }
+    public List<Long> getSkillIds() { return skillIds; }
+    public void setSkillIds(List<Long> skillIds) { this.skillIds = skillIds; }
     public List<Project> getOwnedProjects() { return ownedProjects; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public LocalDateTime getUpdatedAt() { return updatedAt; }

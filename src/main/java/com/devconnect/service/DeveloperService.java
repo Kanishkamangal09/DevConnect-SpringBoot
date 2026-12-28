@@ -68,4 +68,12 @@ public interface DeveloperService {
      * @throws IllegalStateException if the developer already has the skill (case-insensitive)
      */
     Optional<List<String>> addSkillToDeveloper(Long id, String skill);
+
+    /**
+     * Adds EXISTING catalog skills (by their IDs) to a developer.
+     * Skills the developer already has are skipped.
+     * Returns the updated developer, or Optional.empty() if the developer does not exist.
+     * @throws IllegalArgumentException if any skill ID is not in the catalog
+     */
+    Optional<Developer> addSkillsToDeveloper(Long developerId, List<Long> skillIds);
 }

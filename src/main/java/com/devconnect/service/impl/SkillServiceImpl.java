@@ -43,7 +43,7 @@ public class SkillServiceImpl implements SkillService {
         String trimmedName = name.trim();
 
         // Skill names are unique (uk_skills_name), so check first for a clear error
-        if (skillRepository.findByNameIgnoreCase(trimmedName).isPresent()) {
+        if (skillRepository.existsByNameIgnoreCase(trimmedName)) {
             throw new IllegalStateException("Skill already exists: " + trimmedName);
         }
 
@@ -55,6 +55,12 @@ public class SkillServiceImpl implements SkillService {
     public List<Skill> getAllSkills() {
         return skillRepository.findAll();
         // Hibernate generates: SELECT * FROM skills
+    }
+
+    @Override
+    public List<Skill> getSkillsByCategory(String category) {
+        return skillRepository.findByCategory(category);
+        // Hibernate generates: SELECT * FROM skills WHERE category = ?
     }
 
     @Override

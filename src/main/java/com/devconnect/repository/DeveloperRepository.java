@@ -1,6 +1,11 @@
 package com.devconnect.repository;
 
 import com.devconnect.model.Developer;
+import com.devconnect.model.Skill;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -46,12 +51,12 @@ public interface DeveloperRepository extends JpaRepository<Developer, Long> {
 
     /**
      * Derived query: SELECT * FROM developers WHERE email = ? (case insensitive)
-     * IgnoreCase → LOWER(email) = LOWER(?)
+     * IgnoreCase → UPPER(email) = UPPER(?)
      */
     Optional<Developer> findByEmailIgnoreCase(String email);
 
     /**
-     * Derived query: SELECT * FROM developers WHERE LOWER(name) LIKE LOWER('%?%')
+     * Derived query: SELECT * FROM developers WHERE UPPER(name) LIKE UPPER('%?%')
      */
     List<Developer> findByNameContainingIgnoreCase(String name);
 
@@ -60,22 +65,59 @@ public interface DeveloperRepository extends JpaRepository<Developer, Long> {
      */
     Optional<Developer> findByEmailAndName(String email, String name);
 
+    // ─── Loading skills efficiently (avoiding N+1) ────────────────
+
     /**
-     * Custom JPQL query for skill-based search.
-     * JPQL (Java Persistence Query Language) uses entity class names and field names,
-     * not table/column names.
-     *
-     * This query:
-     *   - Selects distinct Developer objects
-     *   - Joins on the skills collection
-     *   - Filters where skill name matches (case insensitive)
-     *
-     * "s" is now a Skill entity (not a String), so we compare its "name" field.
+     * Fetch with skills eagerly for this specific query.
+     * @EntityGraph tells Hibernate to load "skills" in the SAME query (a JOIN),
+     * instead of a second SELECT later. "WithSkills" in the name is just a label —
+     * Spring ignores the words between "find" and "By".
+     */
+    @EntityGraph(attributePaths = {"skills"})
+    Optional<Developer> findWithSkillsById(Long id);
+
+    /**
+     * JOIN FETCH to solve N+1 when loading all developers with skills:
+     * ONE query instead of 1 (developers) + N (one per developer's skills).
+     */
+    @Query("SELECT DISTINCT d FROM Developer d LEFT JOIN FETCH d.skills")
+    List<Developer> findAllWithSkills();
+
+    /**
+     * Same JOIN FETCH, but sorted — used by GET /developers?sort=name.
+     * Spring adds "ORDER BY ..." from the Sort parameter.
+     * No DISTINCT here: PostgreSQL rejects DISTINCT combined with ORDER BY LOWER(name),
+     * and Hibernate already removes the duplicate developers that the JOIN produces.
+     */
+    @Query("SELECT d FROM Developer d LEFT JOIN FETCH d.skills")
+    List<Developer> findAllWithSkills(Sort sort);
+
+    // ─── Skill-based search ───────────────────────────────────────
+
+    /**
+     * Custom JPQL query for skill-based search (used by GET /developers/search?skill=).
+     * JPQL uses entity class names and field names, not table/column names.
+     * "s" is a Skill entity, so we compare its "name" field.
      */
     @Query("SELECT DISTINCT d FROM Developer d " +
            "JOIN d.skills s " +
            "WHERE LOWER(s.name) = LOWER(:skillName)")
     List<Developer> findBySkillName(@Param("skillName") String skillName);
+
+    /**
+     * Paginated version for use in Lecture 8.
+     * Same query, but returns one "page" of results (e.g. 10 at a time).
+     */
+    @Query("SELECT DISTINCT d FROM Developer d JOIN d.skills s WHERE LOWER(s.name) = LOWER(:skillName)")
+    Page<Developer> findBySkillName(@Param("skillName") String skillName, Pageable pageable);
+
+    /**
+     * Find developers who have a specific Skill entity (compares by the skill's id).
+     */
+    @Query("SELECT DISTINCT d FROM Developer d JOIN d.skills s WHERE s = :skill")
+    List<Developer> findBySkillsContaining(@Param("skill") Skill skill);
+
+    // ─── Native SQL ───────────────────────────────────────────────
 
     /**
      * Native SQL query (using actual table/column names, not entity names).
@@ -84,10 +126,4 @@ public interface DeveloperRepository extends JpaRepository<Developer, Long> {
     @Query(value = "SELECT * FROM developers WHERE created_at > NOW() - INTERVAL '7 days'",
            nativeQuery = true)
     List<Developer> findRecentlyJoined();
-
-    // More derived query examples (not all implemented — for reference):
-    // List<Developer> findTop5ByOrderByCreatedAtDesc();          → newest 5
-    // long countByName(String name);                             → count by name
-    // boolean existsByEmail(String email);                       → exists check
-    // List<Developer> findByCreatedAtAfter(LocalDateTime date);  → after a date
 }
