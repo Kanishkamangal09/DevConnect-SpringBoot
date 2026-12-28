@@ -18,8 +18,22 @@ public class ProjectController {
         this.projectService = projectService;
     }
 
+    /**
+     * GET /api/v1/projects                 → all projects
+     * GET /api/v1/projects?status=OPEN     → uses findByStatus
+     * GET /api/v1/projects?ownerId=1       → uses findByOwnerId
+     */
     @GetMapping
-    public ResponseEntity<List<Project>> getAllProjects() {
+    public ResponseEntity<List<Project>> getAllProjects(
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) Long ownerId) {
+
+        if (status != null && !status.isBlank()) {
+            return ResponseEntity.ok(projectService.getProjectsByStatus(status));
+        }
+        if (ownerId != null) {
+            return ResponseEntity.ok(projectService.getProjectsByOwner(ownerId));
+        }
         return ResponseEntity.ok(projectService.getAllProjects());
     }
 

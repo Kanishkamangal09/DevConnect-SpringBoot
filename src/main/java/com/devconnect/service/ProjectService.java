@@ -9,4 +9,10 @@ public interface ProjectService {
     Optional<Project> getProjectById(Long id);
     Project createProject(Project project);
     void deleteProject(Long id);
+
+    /** Projects with the given status, e.g. "OPEN". */
+    List<Project> getProjectsByStatus(String status);
+
+    /** Projects owned by the given developer ID. */
+    List<Project> getProjectsByOwner(Long ownerId);
 }
