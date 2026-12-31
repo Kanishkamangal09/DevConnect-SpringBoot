@@ -68,19 +68,23 @@ public interface DeveloperRepository extends JpaRepository<Developer, Long> {
     // ─── Loading skills efficiently (avoiding N+1) ────────────────
 
     /**
-     * Fetch with skills eagerly for this specific query.
-     * @EntityGraph tells Hibernate to load "skills" in the SAME query (a JOIN),
-     * instead of a second SELECT later. "WithSkills" in the name is just a label —
+     * Fetch with skills (and project memberships) eagerly for this specific query.
+     * @EntityGraph tells Hibernate to load them in the SAME query (a JOIN),
+     * instead of extra SELECTs later. "WithSkills" in the name is just a label —
      * Spring ignores the words between "find" and "By".
+     * projectMembers is needed by DeveloperResponse.activeProjectCount.
      */
-    @EntityGraph(attributePaths = {"skills"})
+    @EntityGraph(attributePaths = {"skills", "projectMembers"})
     Optional<Developer> findWithSkillsById(Long id);
 
     /**
      * JOIN FETCH to solve N+1 when loading all developers with skills:
-     * ONE query instead of 1 (developers) + N (one per developer's skills).
+     * ONE query instead of 1 (developers) + N (skills) + N (memberships).
+     * Possible because projectMembers is a Set — Hibernate can't JOIN FETCH two Lists at once.
      */
-    @Query("SELECT DISTINCT d FROM Developer d LEFT JOIN FETCH d.skills")
+    @Query("SELECT DISTINCT d FROM Developer d " +
+           "LEFT JOIN FETCH d.skills " +
+           "LEFT JOIN FETCH d.projectMembers")
     List<Developer> findAllWithSkills();
 
     /**
@@ -89,7 +93,9 @@ public interface DeveloperRepository extends JpaRepository<Developer, Long> {
      * No DISTINCT here: PostgreSQL rejects DISTINCT combined with ORDER BY LOWER(name),
      * and Hibernate already removes the duplicate developers that the JOIN produces.
      */
-    @Query("SELECT d FROM Developer d LEFT JOIN FETCH d.skills")
+    @Query("SELECT d FROM Developer d " +
+           "LEFT JOIN FETCH d.skills " +
+           "LEFT JOIN FETCH d.projectMembers")
     List<Developer> findAllWithSkills(Sort sort);
 
     // ─── Skill-based search ───────────────────────────────────────

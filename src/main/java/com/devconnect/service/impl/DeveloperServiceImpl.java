@@ -1,10 +1,12 @@
 package com.devconnect.service.impl;
 
+import com.devconnect.dto.developer.CreateDeveloperRequest;
+import com.devconnect.dto.developer.DeveloperResponse;
+import com.devconnect.dto.developer.UpdateDeveloperRequest;
 import com.devconnect.metrics.DevConnectMetrics;
 import com.devconnect.model.Developer;
 import com.devconnect.model.Skill;
 import com.devconnect.repository.DeveloperRepository;
-import com.devconnect.repository.SkillRepository;
 import com.devconnect.service.DeveloperService;
 import com.devconnect.service.SkillService;
 import org.springframework.data.domain.Sort;
@@ -18,162 +20,78 @@ import java.util.Optional;
 /**
  * DeveloperServiceImpl uses DeveloperRepository for all data operations (PostgreSQL).
  *
- * Skills are now real Skill rows (Many-to-Many), not plain text.
- * Requests still send skill NAMES; this class turns each name into the matching
- * Skill row (creating it if needed) via SkillService.findOrCreateSkill().
+ * Works with DTOs: CreateDeveloperRequest / UpdateDeveloperRequest in,
+ * DeveloperResponse out. Entities are mapped to DTOs inside the transaction.
  *
  * This class:
  * - Enforces business rules (unique email, max 10 skills, no duplicate skills)
  * - Counts every call in DevConnectMetrics (TICKET-009)
  * - Has NO knowledge of HTTP (no ResponseEntity, no status codes)
+ *
+ * @Transactional(readOnly = true) on the class: every method runs in a read-only
+ * transaction by default; methods that write override it with @Transactional.
  */
 @Service
+@Transactional(readOnly = true)
 public class DeveloperServiceImpl implements DeveloperService {
 
     private static final int MAX_SKILLS = 10;
 
     private final DeveloperRepository developerRepository;
-    private final SkillRepository skillRepository;
     private final SkillService skillService;
     private final DevConnectMetrics metrics;
 
-    // Constructor injection — Spring provides all four beans
+    // Constructor injection — Spring provides all three beans
     public DeveloperServiceImpl(DeveloperRepository developerRepository,
-                                SkillRepository skillRepository,
                                 SkillService skillService,
                                 DevConnectMetrics metrics) {
         this.developerRepository = developerRepository;
-        this.skillRepository = skillRepository;
         this.skillService = skillService;
         this.metrics = metrics;
     }
 
+    // -------------------------------------------------------------------------
+    // Read
+    // -------------------------------------------------------------------------
+
     @Override
-    public List<Developer> getAllDevelopers() {
+    public List<DeveloperResponse> getAllDevelopers() {
         metrics.increment();
-        return developerRepository.findAllWithSkills();
-        // ONE query: SELECT DISTINCT d.*, s.* FROM developers d
-        //            LEFT JOIN developer_skills ... LEFT JOIN skills s ...
-        // (findAll() would run 1 query + 1 more per developer for skills — the N+1 problem)
+        // ONE query: developers + skills + memberships (JOIN FETCH) — no N+1
+        return toResponses(developerRepository.findAllWithSkills());
     }
 
     @Override
-    public Optional<Developer> getDeveloperById(Long id) {
+    public Optional<DeveloperResponse> getDeveloperById(Long id) {
         metrics.increment();
-        return developerRepository.findWithSkillsById(id);
-        // ONE query thanks to @EntityGraph: developer + skills joined together
+        // ONE query thanks to @EntityGraph: developer + skills + memberships
+        return developerRepository.findWithSkillsById(id).map(DeveloperResponse::from);
     }
 
     @Override
-    @Transactional
-    public Developer createDeveloper(Developer developer) {
-        metrics.increment();
-
-        // Business Rule 1: email must be unique
-        if (developerRepository.findByEmailIgnoreCase(developer.getEmail()).isPresent()) {
-            throw new RuntimeException("Email already registered: " + developer.getEmail());
-        }
-
-        // Business Rule 2: skills list should never be null
-        if (developer.getSkills() == null) {
-            developer.setSkills(new ArrayList<>());
-        }
-
-        // The request can give skills two ways — both end up as real Skill rows:
-        //   "skills":   ["Java", "Go"]  → names, found or created in the catalog
-        //   "skillIds": [1, 3]          → IDs of EXISTING catalog skills (TICKET-015)
-        List<Skill> linkedSkills = new ArrayList<>(resolveSkills(developer.getSkills()));
-
-        List<Long> skillIds = developer.getSkillIds() != null ? developer.getSkillIds() : List.of();
-        for (Skill skill : findExistingSkills(skillIds)) {
-            boolean alreadyLinked = linkedSkills.stream()
-                .anyMatch(s -> s.getId().equals(skill.getId()));
-            if (!alreadyLinked) {
-                linkedSkills.add(skill);
-            }
-        }
-
-        // Business Rule 3 (TICKET-008): a developer can have at most 10 skills
-        // (checked on the final list, so names + IDs are counted together)
-        if (linkedSkills.size() > MAX_SKILLS) {
-            // @Transactional rolls back any skills created above
-            throw new RuntimeException("Cannot have more than 10 skills");
-        }
-
-        developer.setSkills(linkedSkills);
-
-        // Ignore any "id" sent in the request — the database assigns it.
-        // (If an id were kept, save() would try to UPDATE instead of INSERT.)
-        developer.setId(null);
-
-        // save() generates INSERT INTO developers (...) and one
-        // INSERT INTO developer_skills (developer_id, skill_id) per skill
-        return developerRepository.save(developer);
-    }
-
-    @Override
-    @Transactional
-    public Developer updateDeveloper(Long id, Developer updatedDeveloper) {
-        metrics.increment();
-
-        // Load the existing row, then copy the new values onto it.
-        // This keeps createdAt intact and lets @PreUpdate set updatedAt.
-        Developer existing = developerRepository.findById(id)
-            .orElseThrow(() -> new RuntimeException("Developer not found: " + id));
-
-        existing.setName(updatedDeveloper.getName());
-        existing.setEmail(updatedDeveloper.getEmail());
-        existing.setBio(updatedDeveloper.getBio());
-        existing.setGithubUrl(updatedDeveloper.getGithubUrl());
-        existing.setLinkedinUrl(updatedDeveloper.getLinkedinUrl());
-
-        existing.getSkills().clear();
-        if (updatedDeveloper.getSkills() != null) {
-            existing.getSkills().addAll(resolveSkills(updatedDeveloper.getSkills()));
-        }
-
-        // save() on an existing entity generates: UPDATE developers SET ... WHERE id = ?
-        return developerRepository.save(existing);
-    }
-
-    @Override
-    @Transactional
-    public void deleteDeveloper(Long id) {
-        metrics.increment();
-
-        if (!developerRepository.existsById(id)) {
-            throw new RuntimeException("Developer not found: " + id);
-        }
-        developerRepository.deleteById(id);
-        // Hibernate removes the developer's rows in developer_skills, deletes their
-        // owned projects (cascade = ALL on ownedProjects), then the developer row.
-        // The Skill rows themselves stay in the catalog.
-    }
-
-    @Override
-    public List<Developer> searchBySkill(String skill) {
+    public List<DeveloperResponse> searchBySkill(String skill) {
         metrics.increment();
 
         if (skill == null || skill.isBlank()) {
             // Call the repository directly — getAllDevelopers() would count twice
-            return developerRepository.findAll();
+            return toResponses(developerRepository.findAllWithSkills());
         }
-        return developerRepository.findBySkillName(skill);
+        return toResponses(developerRepository.findBySkillName(skill));
     }
 
     @Override
-    public List<Developer> searchByName(String name) {
+    public List<DeveloperResponse> searchByName(String name) {
         metrics.increment();
 
         if (name == null || name.isBlank()) {
             // Call the repository directly — getAllDevelopers() would count twice
-            return developerRepository.findAll();
+            return toResponses(developerRepository.findAllWithSkills());
         }
-        return developerRepository.findByNameContainingIgnoreCase(name);
+        return toResponses(developerRepository.findByNameContainingIgnoreCase(name));
     }
 
     @Override
-    public List<Developer> getAllDevelopersSortedByName(boolean ascending) {
+    public List<DeveloperResponse> getAllDevelopersSortedByName(boolean ascending) {
         metrics.increment();
 
         // The database does the sorting: SELECT ... ORDER BY LOWER(name) ASC|DESC
@@ -181,9 +99,147 @@ public class DeveloperServiceImpl implements DeveloperService {
         Sort.Direction direction = ascending ? Sort.Direction.ASC : Sort.Direction.DESC;
         Sort byName = Sort.by(new Sort.Order(direction, "name").ignoreCase());
 
-        // JOIN FETCH version: developers + skills in ONE query (findAll(Sort) ran 1 + N)
-        return developerRepository.findAllWithSkills(byName);
+        // JOIN FETCH version: everything in ONE query
+        return toResponses(developerRepository.findAllWithSkills(byName));
     }
+
+    // -------------------------------------------------------------------------
+    // Create
+    // -------------------------------------------------------------------------
+
+    @Override
+    @Transactional
+    public DeveloperResponse createDeveloper(CreateDeveloperRequest request) {
+        metrics.increment();
+
+        // Business Rule 1: email must be unique (case-insensitive)
+        if (developerRepository.findByEmailIgnoreCase(request.getEmail()).isPresent()) {
+            throw new RuntimeException(
+                "A developer with email '" + request.getEmail() + "' already exists"
+            );
+            // Note: In Lecture 7, we replace this generic RuntimeException
+            // with a DuplicateResourceException that maps to 409 Conflict.
+        }
+
+        // Copy the validated request fields onto a new entity
+        Developer developer = new Developer();
+        developer.setName(request.getName());
+        developer.setEmail(request.getEmail());
+        developer.setBio(request.getBio());
+        developer.setYearsOfExperience(request.getYearsOfExperience());
+        developer.setGithubUsername(request.getGithubUsername());
+        developer.setGithubUrl(request.getGithubUrl());
+        developer.setLinkedinUrl(request.getLinkedinUrl());
+
+        // Skills can be given two ways — both end up as real Skill rows:
+        //   "skills":   ["Java", "Go"]  → names, found or created in the catalog
+        //   "skillIds": [1, 3]          → IDs of EXISTING catalog skills (TICKET-015)
+        List<Skill> linkedSkills = resolveSkillNames(
+                request.getSkills() != null ? request.getSkills() : List.of());
+
+        for (Skill skill : skillService.findSkillsByIds(request.getSkillIds())) {
+            boolean alreadyLinked = linkedSkills.stream()
+                .anyMatch(s -> s.getId().equals(skill.getId()));
+            if (!alreadyLinked) {
+                linkedSkills.add(skill);
+            }
+        }
+
+        // Business Rule 2 (TICKET-008): a developer can have at most 10 skills
+        // (checked on the final list, so names + IDs are counted together)
+        if (linkedSkills.size() > MAX_SKILLS) {
+            // @Transactional rolls back any skills created above
+            throw new RuntimeException("Cannot have more than 10 skills");
+        }
+        developer.setSkills(linkedSkills);
+
+        // save() generates INSERT INTO developers (...) and one
+        // INSERT INTO developer_skills (developer_id, skill_id) per skill.
+        // @PrePersist sets createdAt/updatedAt.
+        Developer saved = developerRepository.save(developer);
+        return DeveloperResponse.from(saved);
+    }
+
+    // -------------------------------------------------------------------------
+    // Update
+    // -------------------------------------------------------------------------
+
+    @Override
+    @Transactional
+    public DeveloperResponse updateDeveloper(Long id, UpdateDeveloperRequest request) {
+        metrics.increment();
+
+        Developer developer = developerRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Developer not found with id: " + id));
+                // Note: In Lecture 7, this becomes ResourceNotFoundException.
+
+        // Apply only the non-null fields from the request.
+        // This implements a partial update (PATCH semantics) even through a PUT endpoint.
+        if (request.getName() != null) {
+            developer.setName(request.getName());
+        }
+        if (request.getEmail() != null) {
+            // If a new email is supplied, check for duplicates against OTHER developers
+            boolean takenBySomeoneElse = developerRepository.findByEmailIgnoreCase(request.getEmail())
+                    .filter(other -> !other.getId().equals(id))
+                    .isPresent();
+            if (takenBySomeoneElse) {
+                throw new RuntimeException(
+                    "A developer with email '" + request.getEmail() + "' already exists"
+                );
+            }
+            developer.setEmail(request.getEmail());
+        }
+        if (request.getBio() != null) {
+            developer.setBio(request.getBio());
+        }
+        if (request.getYearsOfExperience() != null) {
+            developer.setYearsOfExperience(request.getYearsOfExperience());
+        }
+        if (request.getGithubUsername() != null) {
+            developer.setGithubUsername(request.getGithubUsername());
+        }
+        if (request.getGithubUrl() != null) {
+            developer.setGithubUrl(request.getGithubUrl());
+        }
+        if (request.getLinkedinUrl() != null) {
+            developer.setLinkedinUrl(request.getLinkedinUrl());
+        }
+        if (request.getSkills() != null) {
+            // A skills list in the request replaces the current skills
+            developer.getSkills().clear();
+            developer.getSkills().addAll(resolveSkillNames(request.getSkills()));
+        }
+
+        // No save() call needed: the entity is managed by JPA within the
+        // @Transactional boundary. Hibernate detects the changes ("dirty checking")
+        // and issues an UPDATE. flush() sends it now, so @PreUpdate refreshes
+        // updatedAt BEFORE we build the response.
+        developerRepository.flush();
+        return DeveloperResponse.from(developer);
+    }
+
+    // -------------------------------------------------------------------------
+    // Delete
+    // -------------------------------------------------------------------------
+
+    @Override
+    @Transactional
+    public void deleteDeveloper(Long id) {
+        metrics.increment();
+
+        if (!developerRepository.existsById(id)) {
+            throw new RuntimeException("Developer not found with id: " + id);
+        }
+        developerRepository.deleteById(id);
+        // Hibernate removes the developer's rows in developer_skills, their memberships,
+        // their owned projects (cascade), then the developer row.
+        // The Skill rows themselves stay in the catalog.
+    }
+
+    // -------------------------------------------------------------------------
+    // Skills
+    // -------------------------------------------------------------------------
 
     @Override
     @Transactional
@@ -233,7 +289,7 @@ public class DeveloperServiceImpl implements DeveloperService {
 
     @Override
     @Transactional
-    public Optional<Developer> addSkillsToDeveloper(Long developerId, List<Long> skillIds) {
+    public Optional<DeveloperResponse> addSkillsToDeveloper(Long developerId, List<Long> skillIds) {
         metrics.increment();
 
         Optional<Developer> found = developerRepository.findById(developerId);
@@ -241,7 +297,9 @@ public class DeveloperServiceImpl implements DeveloperService {
             return Optional.empty();
         }
         Developer developer = found.get();
-        List<Skill> skills = findExistingSkills(skillIds);
+
+        // Loads the skills and rejects unknown IDs (IllegalArgumentException)
+        List<Skill> skills = skillService.findSkillsByIds(skillIds);
 
         // Add only skills the developer doesn't already have (no duplicate links)
         for (Skill skill : skills) {
@@ -253,47 +311,19 @@ public class DeveloperServiceImpl implements DeveloperService {
         }
 
         // Hibernate inserts one row into developer_skills per newly added skill
-        return Optional.of(developerRepository.save(developer));
+        Developer saved = developerRepository.save(developer);
+        return Optional.of(DeveloperResponse.from(saved));
     }
 
-    // ─── Helpers ──────────────────────────────────────────────────
+    // -------------------------------------------------------------------------
+    // Helpers
+    // -------------------------------------------------------------------------
 
-    /**
-     * Loads existing catalog skills by ID.
-     * findAllById generates: SELECT * FROM skills WHERE id IN (?, ?, ...)
-     * @throws IllegalArgumentException if any ID is not in the catalog
-     */
-    private List<Skill> findExistingSkills(List<Long> skillIds) {
-        if (skillIds.isEmpty()) {
-            return List.of();
-        }
-
-        List<Skill> skills = skillRepository.findAllById(skillIds);
-
-        // findAllById silently skips IDs that don't exist — report them instead
-        List<Long> missingIds = skillIds.stream()
-            .filter(id -> skills.stream().noneMatch(s -> s.getId().equals(id)))
-            .distinct()
-            .toList();
-        if (!missingIds.isEmpty()) {
-            throw new IllegalArgumentException("Skill IDs not found: " + missingIds);
-        }
-        return skills;
-    }
-
-    /**
-     * Turns the skills from a JSON request (which only carry a name)
-     * into real Skill rows from the database.
-     */
-    private List<Skill> resolveSkills(List<Skill> requested) {
-        List<String> names = new ArrayList<>();
-        for (Skill s : requested) {
-            if (s == null || s.getName() == null || s.getName().isBlank()) {
-                throw new RuntimeException("Every skill needs a name");
-            }
-            names.add(s.getName());
-        }
-        return resolveSkillNames(names);
+    /** Converts entities to response DTOs (inside the current transaction). */
+    private List<DeveloperResponse> toResponses(List<Developer> developers) {
+        return developers.stream()
+                .map(DeveloperResponse::from)
+                .toList();
     }
 
     /**

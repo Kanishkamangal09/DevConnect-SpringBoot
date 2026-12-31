@@ -1,6 +1,8 @@
 package com.devconnect.service;
 
-import com.devconnect.model.Developer;
+import com.devconnect.dto.developer.CreateDeveloperRequest;
+import com.devconnect.dto.developer.DeveloperResponse;
+import com.devconnect.dto.developer.UpdateDeveloperRequest;
 
 import java.util.List;
 import java.util.Optional;
@@ -8,53 +10,60 @@ import java.util.Optional;
 /**
  * DeveloperService defines the business operations for developer profiles.
  * The controller depends on this interface, not on any specific implementation.
+ *
+ * Inputs are request DTOs and outputs are DeveloperResponse DTOs, so JPA entities
+ * never leave the service layer. Entities are converted to DTOs INSIDE the
+ * transaction, while lazy relationships (skills, memberships) can still be loaded.
  */
 public interface DeveloperService {
 
     /**
      * Retrieves all developer profiles.
      */
-    List<Developer> getAllDevelopers();
+    List<DeveloperResponse> getAllDevelopers();
 
     /**
      * Retrieves a developer profile by ID.
-     * Returns Optional.empty() if not found.
+     * Returns Optional.empty() if not found (the controller turns that into 404).
      */
-    Optional<Developer> getDeveloperById(Long id);
+    Optional<DeveloperResponse> getDeveloperById(Long id);
 
     /**
      * Creates a new developer profile.
-     * @throws DuplicateResourceException if email is already registered
+     * Skills can be given by name (request.skills) and/or by catalog ID (request.skillIds).
+     * @throws RuntimeException if the email is already registered or there are more than 10 skills
+     * @throws IllegalArgumentException if a skill ID is not in the catalog
      */
-    Developer createDeveloper(Developer developer);
+    DeveloperResponse createDeveloper(CreateDeveloperRequest request);
 
     /**
-     * Fully replaces a developer profile.
-     * @throws ResourceNotFoundException if developer does not exist
+     * Partially updates a developer profile: only the non-null fields of the request
+     * are applied. If request.skills is given, it replaces the whole skill list.
+     * @throws RuntimeException if the developer does not exist or the new email is taken
      */
-    Developer updateDeveloper(Long id, Developer developer);
+    DeveloperResponse updateDeveloper(Long id, UpdateDeveloperRequest request);
 
     /**
      * Deletes a developer profile.
-     * @throws ResourceNotFoundException if developer does not exist
+     * @throws RuntimeException if the developer does not exist
      */
     void deleteDeveloper(Long id);
 
     /**
      * Searches developers by skill (case-insensitive).
      */
-    List<Developer> searchBySkill(String skill);
+    List<DeveloperResponse> searchBySkill(String skill);
 
     /**
      * Searches developers by name fragment (case-insensitive).
      */
-    List<Developer> searchByName(String name);
+    List<DeveloperResponse> searchByName(String name);
 
     /**
      * Retrieves all developers sorted by name (case-insensitive).
      * @param ascending true for A→Z, false for Z→A
      */
-    List<Developer> getAllDevelopersSortedByName(boolean ascending);
+    List<DeveloperResponse> getAllDevelopersSortedByName(boolean ascending);
 
     /**
      * Completely replaces a developer's skill list.
@@ -75,5 +84,5 @@ public interface DeveloperService {
      * Returns the updated developer, or Optional.empty() if the developer does not exist.
      * @throws IllegalArgumentException if any skill ID is not in the catalog
      */
-    Optional<Developer> addSkillsToDeveloper(Long developerId, List<Long> skillIds);
+    Optional<DeveloperResponse> addSkillsToDeveloper(Long developerId, List<Long> skillIds);
 }

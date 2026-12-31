@@ -1,5 +1,7 @@
 package com.devconnect.service;
 
+import com.devconnect.dto.skill.CreateSkillRequest;
+import com.devconnect.dto.skill.SkillResponse;
 import com.devconnect.model.Skill;
 
 import java.util.List;
@@ -7,30 +9,35 @@ import java.util.List;
 /**
  * SkillService defines the business operations for the skill catalog.
  * The controller depends on this interface, not on any specific implementation.
+ *
+ * Methods used by the controller work with DTOs (DC-61).
+ * findOrCreateSkill / findSkillsByIds return entities because other services
+ * need real Skill rows to link to developers and projects.
  */
 public interface SkillService {
 
     /**
-     * Adds a new skill to the catalog and returns it with its generated ID.
+     * Adds a new skill to the catalog (DC-61).
+     * @throws IllegalStateException if a skill with this name already exists (case-insensitive)
+     */
+    SkillResponse addSkill(CreateSkillRequest request);
+
+    /**
+     * Adds a skill by name only (no category) — the original TICKET-007 operation.
      * @throws RuntimeException if the name is missing or blank
      * @throws IllegalStateException if a skill with this name already exists (case-insensitive)
      */
-    Skill addSkill(String name);
-
-    /**
-     * Same as addSkill(name), with an optional category such as "Backend".
-     */
-    Skill addSkill(String name, String category);
+    SkillResponse addSkill(String name);
 
     /**
      * Retrieves every skill in the catalog.
      */
-    List<Skill> getAllSkills();
+    List<SkillResponse> getAllSkills();
 
     /**
      * Retrieves skills in one category, e.g. "Backend".
      */
-    List<Skill> getSkillsByCategory(String category);
+    List<SkillResponse> getSkillsByCategory(String category);
 
     /**
      * Removes a skill from the catalog.
@@ -45,4 +52,10 @@ public interface SkillService {
      * Used when developers/projects are saved with skill names.
      */
     Skill findOrCreateSkill(String name);
+
+    /**
+     * Loads EXISTING catalog skills by ID.
+     * @throws IllegalArgumentException if any ID is not in the catalog
+     */
+    List<Skill> findSkillsByIds(List<Long> skillIds);
 }

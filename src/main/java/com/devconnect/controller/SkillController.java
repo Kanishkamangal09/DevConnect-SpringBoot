@@ -1,17 +1,18 @@
 package com.devconnect.controller;
 
-import com.devconnect.model.Skill;
+import com.devconnect.dto.skill.CreateSkillRequest;
+import com.devconnect.dto.skill.SkillResponse;
 import com.devconnect.service.SkillService;
+import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
-import java.util.Map;
 
 /**
  * SkillController exposes the skill catalog over HTTP.
- * All business logic lives in SkillService.
+ * All business logic lives in SkillService. Requests and responses use DTOs (DC-61).
  */
 @RestController
 @RequestMapping("/api/v1/skills")
@@ -30,7 +31,7 @@ public class SkillController {
      * Response: 200 OK + list of skills
      */
     @GetMapping
-    public ResponseEntity<List<Skill>> getAllSkills(
+    public ResponseEntity<List<SkillResponse>> getAllSkills(
             @RequestParam(required = false) String category) {
 
         if (category != null && !category.isBlank()) {
@@ -41,15 +42,19 @@ public class SkillController {
 
     /**
      * POST /api/v1/skills
-     * Request body: {"name": "Kubernetes", "category": "DevOps"}   (category is optional)
-     * Response: 201 Created + the new skill with its ID,
-     *           or 409 Conflict if a skill with that name already exists
+     * Request body: {"name": "Kubernetes", "category": "DevOps", "description": "..."}
+     *
+     * @Valid checks CreateSkillRequest's annotations BEFORE this method runs:
+     * a blank name/category or a description over 500 characters → 400 Bad Request.
+     *
+     * Response: 201 Created + the new skill,
+     *           400 Bad Request if validation fails,
+     *           409 Conflict if a skill with that name already exists
      */
     @PostMapping
-    public ResponseEntity<Skill> addSkill(@RequestBody Map<String, String> body) {
+    public ResponseEntity<SkillResponse> addSkill(@Valid @RequestBody CreateSkillRequest request) {
         try {
-            // Note: other RuntimeExceptions from the service become 500. We fix this in Lecture 7.
-            Skill created = skillService.addSkill(body.get("name"), body.get("category"));
+            SkillResponse created = skillService.addSkill(request);
             return ResponseEntity.status(HttpStatus.CREATED).body(created);
         } catch (IllegalStateException e) {
             return ResponseEntity.status(HttpStatus.CONFLICT).build();

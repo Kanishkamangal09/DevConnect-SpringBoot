@@ -21,6 +21,9 @@ public class Skill {
     @Column(length = 50)
     private String category;     // e.g., "Backend", "Frontend", "DevOps", "Database"
 
+    @Column(length = 500)
+    private String description;  // optional, e.g. "Statically typed JVM language" (DC-61)
+
     // Inverse side of the M:M with Developer
     // @JsonIgnore prevents infinite recursion during JSON serialization:
     // Developer → skills → Skill → developers → Developer → ...
@@ -53,5 +56,7 @@ public class Skill {
     public void setName(String name) { this.name = name; }
     public String getCategory() { return category; }
     public void setCategory(String category) { this.category = category; }
+    public String getDescription() { return description; }
+    public void setDescription(String description) { this.description = description; }
     public List<Developer> getDevelopers() { return developers; }
 }

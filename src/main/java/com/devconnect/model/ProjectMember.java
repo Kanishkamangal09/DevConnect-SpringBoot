@@ -1,6 +1,7 @@
 package com.devconnect.model;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.ColumnDefault;
 import java.time.LocalDateTime;
 
 @Entity
@@ -27,6 +28,14 @@ public class ProjectMember {
     @Column(length = 20)
     private MemberRole role = MemberRole.CONTRIBUTOR;
 
+    // Membership state (ACTIVE, INVITED, PENDING, LEFT). Only ACTIVE members are counted.
+    // @ColumnDefault: when Hibernate adds this column to an existing table,
+    // rows that are already there get 'ACTIVE' instead of NULL.
+    @Enumerated(EnumType.STRING)
+    @Column(length = 20)
+    @ColumnDefault("'ACTIVE'")
+    private MemberStatus status = MemberStatus.ACTIVE;
+
     @Column(name = "joined_at", updatable = false)
     private LocalDateTime joinedAt;
 
@@ -42,5 +51,7 @@ public class ProjectMember {
     public void setDeveloper(Developer developer) { this.developer = developer; }
     public MemberRole getRole() { return role; }
     public void setRole(MemberRole role) { this.role = role; }
+    public MemberStatus getStatus() { return status; }
+    public void setStatus(MemberStatus status) { this.status = status; }
     public LocalDateTime getJoinedAt() { return joinedAt; }
 }

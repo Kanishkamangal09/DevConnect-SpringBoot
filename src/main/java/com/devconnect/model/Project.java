@@ -3,6 +3,7 @@ package com.devconnect.model;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.*;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -59,6 +60,15 @@ public class Project {
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
 
+    @Column(name = "max_team_size")
+    private Integer maxTeamSize;          // optional — null means "no limit stated"
+
+    @Column(name = "deadline")
+    private LocalDate deadline;           // optional — a DATE column (no time part)
+
+    @Column(name = "repository_url", length = 500)
+    private String repositoryUrl;         // optional
+
     // ─── Lifecycle Callbacks ──────────────────────────────────────
 
     @PrePersist   // Called automatically BEFORE first save (INSERT)
@@ -100,4 +110,10 @@ public class Project {
     public List<ProjectMember> getMembers() { return members; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public LocalDateTime getUpdatedAt() { return updatedAt; }
+    public Integer getMaxTeamSize() { return maxTeamSize; }
+    public void setMaxTeamSize(Integer maxTeamSize) { this.maxTeamSize = maxTeamSize; }
+    public LocalDate getDeadline() { return deadline; }
+    public void setDeadline(LocalDate deadline) { this.deadline = deadline; }
+    public String getRepositoryUrl() { return repositoryUrl; }
+    public void setRepositoryUrl(String repositoryUrl) { this.repositoryUrl = repositoryUrl; }
 }

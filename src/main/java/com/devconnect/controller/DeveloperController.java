@@ -1,8 +1,10 @@
 package com.devconnect.controller;
 
-import com.devconnect.model.Developer;
-import com.devconnect.model.Skill;
+import com.devconnect.dto.developer.CreateDeveloperRequest;
+import com.devconnect.dto.developer.DeveloperResponse;
+import com.devconnect.dto.developer.UpdateDeveloperRequest;
 import com.devconnect.service.DeveloperService;
+import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -11,28 +13,54 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * DeveloperController handles HTTP layer only.
- * All business logic lives in DeveloperService.
+ * REST controller for Developer resources in DevConnect.
  *
- * Controller responsibilities:
- *   1. Parse request data (path variables, request body, query params)
- *   2. Call the appropriate service method
- *   3. Map service results to HTTP responses (status codes, body)
- *   4. Handle exceptions from the service layer (in Lecture 7)
+ * This controller is intentionally thin: it handles HTTP concerns only
+ * (request parsing, validation trigger, response wrapping, status codes).
+ * All business logic lives in {@link DeveloperService}.
+ *
+ * Requests use validated DTOs (CreateDeveloperRequest, UpdateDeveloperRequest)
+ * and every response is a DeveloperResponse — JPA entities are never exposed.
  */
 @RestController
 @RequestMapping("/api/v1/developers")
 public class DeveloperController {
 
-    // ─── Dependency Injection ──────────────────────────────────────
-    // We depend on the INTERFACE, not the implementation.
-    // Spring will inject DeveloperServiceImpl because it's the only
-    // class that implements DeveloperService and is annotated @Service.
+    // We depend on the INTERFACE; Spring injects DeveloperServiceImpl.
     private final DeveloperService developerService;
 
     // Constructor injection — Spring calls this and provides the bean
     public DeveloperController(DeveloperService developerService) {
         this.developerService = developerService;
+    }
+
+    // ─── POST Create ──────────────────────────────────────────────
+
+    /**
+     * POST /api/v1/developers
+     *
+     * Creates a new developer profile. The request body is validated by
+     * Bean Validation before the method body executes. If any constraint
+     * is violated, Spring throws MethodArgumentNotValidException and returns
+     * a 400 Bad Request before this method is called.
+     *
+     * Skills can be given by name, by catalog ID, or both (TICKET-015):
+     *   {"name": "Riya", "email": "riya@x.com", "yearsOfExperience": 3,
+     *    "skills": ["Java"], "skillIds": [3, 4]}
+     *
+     * Response: 201 Created, 400 Bad Request (validation / unknown skill ID)
+     */
+    @PostMapping
+    public ResponseEntity<DeveloperResponse> createDeveloper(
+            @Valid @RequestBody CreateDeveloperRequest request) {
+        try {
+            // Note: other RuntimeExceptions from the service become 500. We fix this in Lecture 7.
+            DeveloperResponse response = developerService.createDeveloper(request);
+            return ResponseEntity.status(HttpStatus.CREATED).body(response);
+        } catch (IllegalArgumentException e) {
+            // Unknown skill IDs → 400 Bad Request
+            return ResponseEntity.badRequest().build();
+        }
     }
 
     // ─── GET All (optionally sorted) ──────────────────────────────
@@ -44,7 +72,7 @@ public class DeveloperController {
      * Response: 200 OK + list, or 400 Bad Request for an unsupported sort/order
      */
     @GetMapping
-    public ResponseEntity<List<Developer>> getAllDevelopers(
+    public ResponseEntity<List<DeveloperResponse>> getAllDevelopers(
             @RequestParam(required = false) String sort,
             @RequestParam(defaultValue = "asc") String order) {
 
@@ -66,47 +94,41 @@ public class DeveloperController {
 
     // ─── GET by ID ────────────────────────────────────────────────
 
-    @GetMapping("/{id}")
-    public ResponseEntity<Developer> getDeveloperById(@PathVariable Long id) {
-        return developerService.getDeveloperById(id)
-            .map(ResponseEntity::ok)            // if found → 200 OK
-            .orElse(ResponseEntity.notFound().build()); // if empty → 404
-    }
-
-    // ─── POST Create ──────────────────────────────────────────────
-
     /**
-     * POST /api/v1/developers
-     * Skills can be given by name, by catalog ID, or both (TICKET-015):
-     *   {"name": "Riya", "email": "riya@x.com", "skills": ["Java"], "skillIds": [3, 4]}
-     *
-     * Response: 201 Created + the developer with all linked skills,
-     *           400 Bad Request if a skill ID isn't in the catalog
+     * GET /api/v1/developers/{id}
+     * Response: 200 OK + developer, or 404 Not Found
      */
-    @PostMapping
-    public ResponseEntity<Developer> createDeveloper(@RequestBody Developer developer) {
-        try {
-            // Note: other RuntimeExceptions from the service become 500. We fix this in Lecture 7.
-            Developer created = developerService.createDeveloper(developer);
-            return ResponseEntity.status(HttpStatus.CREATED).body(created);
-        } catch (IllegalArgumentException e) {
-            // Unknown skill IDs → 400 Bad Request
-            return ResponseEntity.badRequest().build();
-        }
+    @GetMapping("/{id}")
+    public ResponseEntity<DeveloperResponse> getDeveloperById(@PathVariable Long id) {
+        return developerService.getDeveloperById(id)
+            .map(ResponseEntity::ok)                      // if found → 200 OK
+            .orElse(ResponseEntity.notFound().build());   // if empty → 404
     }
 
     // ─── PUT Update ───────────────────────────────────────────────
 
+    /**
+     * PUT /api/v1/developers/{id}
+     *
+     * Updates a developer's profile. Fields not included in the request body
+     * (i.e., those that are null) are left unchanged in the database.
+     * Any field that IS sent must still pass validation (400 otherwise).
+     */
     @PutMapping("/{id}")
-    public ResponseEntity<Developer> updateDeveloper(
+    public ResponseEntity<DeveloperResponse> updateDeveloper(
             @PathVariable Long id,
-            @RequestBody Developer developer) {
-        Developer updated = developerService.updateDeveloper(id, developer);
-        return ResponseEntity.ok(updated);
+            @Valid @RequestBody UpdateDeveloperRequest request) {
+
+        DeveloperResponse response = developerService.updateDeveloper(id, request);
+        return ResponseEntity.ok(response);
     }
 
     // ─── DELETE ───────────────────────────────────────────────────
 
+    /**
+     * DELETE /api/v1/developers/{id}
+     * Response: 204 No Content
+     */
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteDeveloper(@PathVariable Long id) {
         developerService.deleteDeveloper(id);
@@ -115,12 +137,15 @@ public class DeveloperController {
 
     // ─── GET Search ───────────────────────────────────────────────
 
+    /**
+     * GET /api/v1/developers/search?skill=java  or  ?name=riy
+     */
     @GetMapping("/search")
-    public ResponseEntity<List<Developer>> search(
+    public ResponseEntity<List<DeveloperResponse>> search(
             @RequestParam(required = false) String skill,
             @RequestParam(required = false) String name) {
 
-        List<Developer> results;
+        List<DeveloperResponse> results;
 
         if (skill != null && !skill.isBlank()) {
             results = developerService.searchBySkill(skill);
@@ -137,12 +162,12 @@ public class DeveloperController {
 
     /**
      * GET /api/v1/developers/{id}/skills
-     * Response: 200 OK + list of skill names, or 404 Not Found
+     * Response: 200 OK + list of skill names (A→Z), or 404 Not Found
      */
     @GetMapping("/{id}/skills")
     public ResponseEntity<List<String>> getDeveloperSkills(@PathVariable Long id) {
         return developerService.getDeveloperById(id)
-            .map(d -> d.getSkills().stream().map(Skill::getName).toList())  // Skill → "Java"
+            .map(DeveloperResponse::getSkills)
             .map(ResponseEntity::ok)
             .orElse(ResponseEntity.notFound().build());
     }
@@ -212,7 +237,7 @@ public class DeveloperController {
      *           or 404 Not Found if the developer doesn't exist
      */
     @PostMapping("/{id}/skills/by-ids")
-    public ResponseEntity<Developer> addSkillsByIds(
+    public ResponseEntity<DeveloperResponse> addSkillsByIds(
             @PathVariable Long id,
             @RequestBody Map<String, List<Long>> body) {
 
